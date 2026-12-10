@@ -1,0 +1,66 @@
+# Publica no Instagram os stories da fila (stories/fila.json) cuja matéria já está no ar no site.
+# Horários em UTC: 10h-00h59 UTC = 7h-21h59 em Brasília. O GitHub pode atrasar alguns minutos.
+name: Stories do Instagram
+
+on:
+  schedule:
+    - cron: "*/20 10-23 * * *"
+    - cron: "*/20 0 * * *"
+    - cron: "5 12 * * 1"   # renovação semanal do token
+  workflow_dispatch:
+    inputs:
+      simular:
+        description: "Só simular (não publica)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stories
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    if: github.event.schedule != '5 12 * * 1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Conferir o site e publicar
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          SIMULAR: ${{ github.event_name == 'workflow_dispatch' && inputs.simular && '1' || '0' }}
+        run: python -I automacao/publicar_stories.py
+      - name: Gravar o estado
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add stories/estado.json 2>/dev/null || exit 0
+          git diff --cached --quiet && exit 0
+          git commit -m "Estado dos stories"
+          for i in 1 2 3; do git pull --rebase origin main && git push && exit 0; sleep 5; done
+          exit 1
+
+  renovar-token:
+    # Toda segunda, 9h de Brasília: renova o token (vale 60 dias) e grava de volta no secret IG_TOKEN.
+    if: github.event.schedule == '5 12 * * 1'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Renovar o token do Instagram
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_PAT_SECRETS }}
+        run: |
+          set -o pipefail
+          [ -z "$IG_TOKEN" ] && { echo "Sem IG_TOKEN"; exit 0; }
+          novo=$(curl -sf "https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=$IG_TOKEN" | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
+          [ ${#novo} -gt 50 ] || { echo "Renovação falhou: token antigo mantido"; exit 1; }
+          echo "::add-mask::$novo"
+          gh secret set IG_TOKEN --repo "$GITHUB_REPOSITORY" --body "$novo"
+          echo "Token renovado por mais 60 dias."
