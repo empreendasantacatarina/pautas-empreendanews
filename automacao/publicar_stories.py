@@ -148,6 +148,8 @@ def main():
             continue
         pendentes.append(f)
     log(len(pendentes), "story(s) aguardando matéria")
+    if SIMULAR and not pendentes:  # diagnóstico: confirma que o site responde daqui
+        log("Teste do site:", len(materias_no_ar(dict(cache), agora)), "matéria(s) da redação no ar no perfil")
 
     if pendentes:
         no_ar = materias_no_ar(cache, agora)
