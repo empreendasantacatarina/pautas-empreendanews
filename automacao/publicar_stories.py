@@ -137,6 +137,13 @@ def main():
     estado = ler_json(ESTADO, {"itens": {}, "site": {}})
     itens, cache = estado.setdefault("itens", {}), estado.setdefault("site", {})
 
+    # A rotina local tira da fila os itens com mais de 2 dias; aqui some o estado deles também.
+    # Seguro: sem item na fila, não há o que republicar.
+    nomes = {f["nome"] for f in fila}
+    for velho in [n for n, i in itens.items()
+                  if n not in nomes and agora - quando(i["quando"]) > dt.timedelta(days=3)]:
+        del itens[velho]
+
     pendentes = []
     for f in fila:
         if f["nome"] in itens:
